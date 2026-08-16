@@ -1,4 +1,4 @@
-# Business-First AWS Game Data Platform
+# Business-First AWS Data Platform
 
 **Leon Lai · AWS Solutions Architect Portfolio**
 
@@ -29,59 +29,59 @@ explainability, and cloud cost explicit.
 
 ## 2. System architecture
 
-```mermaid
-flowchart TB
-    SRC["Synthetic game events<br/>(stand-in for real product sources)"]
+```text
+                         [ Client Events / Ingestion Sources ]
+                                          │
+                                          ▼
+        ┌──────────────────────────────────────────────────────────────┐
+        │                     Amazon S3 — Data Lake                    │
+        │                                                              │
+        │  ┌─────────────┐      ┌─────────────┐      ┌──────────────┐  │
+        │  │   Bronze    │ ───► │   Silver    │ ───► │     Gold     │  │
+        │  │ (raw JSON)  │      │  (typed     │      │ (KPI /       │  │
+        │  │             │      │   Parquet)  │      │  retention / │  │
+        │  │             │      │             │      │  features)   │  │
+        │  └─────────────┘      └─────────────┘      └──────────────┘  │
+        └───────────────────────────────┬──────────────────────────────┘
+                                          │ Athena CTAS
+                                          ▼
+        ┌──────────────────────────────────────────────────────────────┐
+        │   Governance — Glue Catalog + Lake Formation tenant filters   │
+        │       KPI_DEFINITIONS.md / FEATURES.md (metric registry)      │
+        └───────┬────────────────────┬────────────────────┬────────────┘
+                │                    │                    │
+                ▼                    ▼                    ▼
+     ┌────────────────────┐ ┌─────────────────────┐ ┌─────────────────────┐
+     │ M1 · Detect         │ │ M2 · Experiment Ops  │ │ M3 · Investigate     │
+     │ EventBridge→Lambda   │ │ API GW→DynamoDB→      │ │ Athena template SQL   │
+     │ →Athena→SNS          │ │ Step Functions        │ │ (Bedrock classifies + │
+     │ (EWMA + retention)   │ │ (SRM / guardrail /    │ │ extracts slots only — │
+     │                     │ │ readout)              │ │ never writes SQL)     │
+     └──────────┬──────────┘ └───────────────────────┘ └───────────┬───────────┘
+                │ SNS alert                                        │
+                └───────────────────────►  first look  ◄───────────┘
+                                                │
+                                                ▼
+                                     Analyst / operator (human)
 
-    subgraph LAKE["Governed data foundation"]
-        B["S3 Bronze<br/>raw events"]
-        S["S3 Silver<br/>typed events"]
-        G["S3 Gold<br/>KPI, retention, player features"]
-        CAT["Glue Catalog + Lake Formation<br/>tenant filters"]
-        B -->|"Athena CTAS"| S -->|"Athena CTAS"| G
-        CAT --- G
-    end
 
-    subgraph M1["M1 · Detect"]
-        ANOM["Daily DAU/GGR + weekly retention"]
-        ARB["Known-pattern arbitrage review"]
-    end
-
-    subgraph M2["M2 · Experiment operations"]
-        REG["DynamoDB registry + central view"]
-        EXP["Step Functions<br/>SRM, guardrails, analysis"]
-    end
-
-    subgraph M3["M3 · Investigate and self-serve"]
-        FL["Alert-triggered first look"]
-        ASK["Governed NL analytics"]
-    end
-
-    subgraph M4["M4 · RAG-style partner support"]
-        BOT["Identity-scoped corpus<br/>ground, clarify or escalate"]
-    end
-
-    SRC --> B
-    G --> ANOM
-    S --> ARB
-    G --> ARB
-    G --> ASK
-    G --> EXP
-    REG --> EXP
-
-    ANOM -->|"SNS · implemented"| FL
-    FL --> ANALYST(["Analyst / operator"])
-    ASK --> ANALYST
-    ARB -->|"flagged players"| REVIEW(["Human risk review"])
-    BOT -->|"durable ticket only when needed"| ANALYST
-
-    ANALYST -.->|"investigate → act → validate"| PRODUCT["Product / operational action"]
-    PRODUCT -.->|"new data shows the outcome"| G
+        ┌──────────────────────────────────────────────────────────────┐
+        │  M4 · Partner Support — no lake or governance connection      │
+        │  IAM identity → provider or operator corpus placed in         │
+        │  context → Bedrock (RAG-style pipeline, no vector store) →    │
+        │  code validates the reply, then answers / clarifies /         │
+        │  escalates                                                    │
+        └──────────────────────────────────────────────────────────────┘
 ```
 
-**Solid arrows are implemented system integrations. Dashed arrows are human
-decisions.** Module 2 is available when a controlled experiment is the right
-validation method; it is not an automatic next step after every anomaly.
+M1's daily/weekly checks and M2's live SRM/guardrail monitoring are automated;
+the boxes above them show what each Lambda actually does, not just its name.
+Module 2 is available when a controlled experiment is the right validation
+method — it is not an automatic next step after every anomaly, which is why
+no arrow runs from M1 to M2. M4 is drawn apart from the governed lake on
+purpose: it answers from an identity-scoped corpus of documents, not from
+Gold data, and that boundary is architectural rather than a diagram
+simplification.
 
 Default deployment uses eight CDK stacks across S3, Athena, Glue, Lake
 Formation, Lambda, DynamoDB, Step Functions, EventBridge, SNS/SQS, API Gateway,

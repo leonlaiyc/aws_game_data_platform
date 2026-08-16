@@ -44,7 +44,7 @@ flowchart LR
     end
 
     subgraph M4["Module 4 — Deflect"]
-        BOT["Partner support chatbot<br/>in-context corpus"]
+        BOT["Partner support chatbot<br/>identity-scoped provider/operator corpus<br/>RAG-style pipeline, no vector store"]
     end
 
     ANALYST(["Analyst / client success"])
@@ -246,14 +246,15 @@ in the response comes from a query result rendered by Python.
 ```mermaid
 flowchart TB
     Q["Partner question"]
+    ID["IAM identity resolves the<br/>provider / operator corpus<br/>(RAG-style, no vector store)"]
 
     G{"1. ApplyGuardrail<br/>on the raw question"}
     R{"2. domain relevance<br/>ratio + anchor term"}
     C{"3. underspecified?<br/>env-sensitive / too vague"}
-    M["Nova Lite<br/>whole corpus in-context"]
+    M["Nova Lite<br/>selected corpus in-context"]
     S{"4. context_sufficient?"}
 
-    Q --> G
+    Q --> ID --> G
     G -->|intervened| B1["BLOCKED_CONTENT<br/>fixed refusal, no explanation"]
     G -->|clear| R
     R -->|below threshold| B2["OUT_OF_SCOPE<br/>no escalation - not a support issue"]
