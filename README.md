@@ -30,48 +30,47 @@ explainability, and cloud cost explicit.
 ## 2. System architecture
 
 ```text
-                         [ Client Events / Ingestion Sources ]
-                                          │
-                                          ▼
-        ┌──────────────────────────────────────────────────────────────┐
-        │                     Amazon S3 — Data Lake                    │
-        │                                                              │
-        │  ┌─────────────┐      ┌─────────────┐      ┌──────────────┐  │
-        │  │   Bronze    │ ───► │   Silver    │ ───► │     Gold     │  │
-        │  │ (raw JSON)  │      │  (typed     │      │ (KPI /       │  │
-        │  │             │      │   Parquet)  │      │  retention / │  │
-        │  │             │      │             │      │  features)   │  │
-        │  └─────────────┘      └─────────────┘      └──────────────┘  │
-        └───────────────────────────────┬──────────────────────────────┘
-                                          │ Athena CTAS
-                                          ▼
-        ┌──────────────────────────────────────────────────────────────┐
-        │   Governance — Glue Catalog + Lake Formation tenant filters   │
-        │       KPI_DEFINITIONS.md / FEATURES.md (metric registry)      │
-        └───────┬────────────────────┬────────────────────┬────────────┘
-                │                    │                    │
-                ▼                    ▼                    ▼
-     ┌────────────────────┐ ┌─────────────────────┐ ┌─────────────────────┐
-     │ M1 · Detect         │ │ M2 · Experiment Ops  │ │ M3 · Investigate     │
-     │ EventBridge→Lambda   │ │ API GW→DynamoDB→      │ │ Athena template SQL   │
-     │ →Athena→SNS          │ │ Step Functions        │ │ (Bedrock classifies + │
-     │ (EWMA + retention)   │ │ (SRM / guardrail /    │ │ extracts slots only — │
-     │                     │ │ readout)              │ │ never writes SQL)     │
-     └──────────┬──────────┘ └───────────────────────┘ └───────────┬───────────┘
-                │ SNS alert                                        │
-                └───────────────────────►  first look  ◄───────────┘
-                                                │
-                                                ▼
-                                     Analyst / operator (human)
+                     [ Client Events / Ingestion Sources ]
+                                        |
+                                        v
++------------------------------------------------------------------------------+
+|                            Amazon S3 -- Data Lake                            |
+|                                                                              |
+|  +--------------+        +------------------+        +--------------------+  |
+|  | Bronze       |  --->  | Silver           |  --->  | Gold               |  |
+|  | (raw JSON)   |        | (typed Parquet)  |        | (KPI, retention,   |  |
+|  |              |        |                  |        | player features)   |  |
+|  +--------------+        +------------------+        +--------------------+  |
+|                                                                              |
++------------------------------------------------------------------------------+
+                                        |  Athena CTAS
+                                        v
++------------------------------------------------------------------------------+
+|          Governance -- Glue Catalog + Lake Formation tenant filters          |
+|              KPI_DEFINITIONS.md / FEATURES.md (metric registry)              |
++------------------------------------------------------------------------------+
+             |                             |                              |
+             v                             v                              v
++------------------------+    +------------------------+    +--------------------------+
+| M1 - Detect            |    | M2 - Experiment Ops    |    | M3 - Investigate         |
+| EventBridge->Lambda    |    | API GW->DynamoDB->     |    | Athena template SQL      |
+| ->Athena->SNS          |    | Step Functions         |    | (Bedrock classifies +    |
+| (EWMA + retention)     |    | (SRM / guardrail /     |    | extracts slots only --   |
+|                        |    | readout)               |    | never writes SQL)        |
++------------------------+    +------------------------+    +--------------------------+
+             |                                                            |
+             +-SNS alert------------- first look -------------------------+
+                                           |
+                                           v
+                           Analyst / operator (human)
 
 
-        ┌──────────────────────────────────────────────────────────────┐
-        │  M4 · Partner Support — no lake or governance connection      │
-        │  IAM identity → provider or operator corpus placed in         │
-        │  context → Bedrock (RAG-style pipeline, no vector store) →    │
-        │  code validates the reply, then answers / clarifies /         │
-        │  escalates                                                    │
-        └──────────────────────────────────────────────────────────────┘
++------------------------------------------------------------------------------+
+|  M4 - Partner Support -- no lake or governance connection                    |
+|  IAM identity -> provider or operator corpus placed in                       |
+|  context -> Bedrock (RAG-style pipeline, no vector store) ->                 |
+|  code validates the reply, then answers / clarifies / escalates              |
++------------------------------------------------------------------------------+
 ```
 
 M1's daily/weekly checks and M2's live SRM/guardrail monitoring are automated;
